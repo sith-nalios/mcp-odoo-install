@@ -135,6 +135,19 @@ function Write-Utf8NoBom {
     [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
 }
 
+# Ne garde que "schema://hote[:port]" : une URL copiee depuis la barre d'adresse (ex: .../odoo, .../web, .../en)
+# fait echouer la connexion du MCP (redirection vers la page de login).
+function Normalize-OdooUrl {
+    param([string]$Url)
+    $u = $Url.Trim()
+    if ($u -notmatch '^[a-zA-Z][a-zA-Z0-9+.-]*://') { $u = "https://$u" }
+    try {
+        $p = [Uri]$u
+        if ($p.IsAbsoluteUri -and $p.Host) { return "$($p.Scheme)://$($p.Authority)" }
+    } catch {}
+    return $u.TrimEnd('/')
+}
+
 # Detecte la version majeure d'Odoo (endpoint public, sans authentification).
 # Odoo < 19 n'a pas l'API JSON-2 : mcp-server-odoo doit alors utiliser XML-RPC.
 # Renvoie $null si la detection echoue (on laisse alors le mode "auto" par defaut).
@@ -143,7 +156,8 @@ function Get-OdooMajorVersion {
     try {
         $r = Invoke-RestMethod -Uri ($Url.TrimEnd('/') + "/web/webclient/version_info") -Method Post `
              -ContentType "application/json" -Body '{"jsonrpc":"2.0","method":"call","params":{}}' -TimeoutSec 15
-        return [int]$r.result.server_version_info[0]
+        $m = [regex]::Match([string]$r.result.server_version, '\d+')
+        if ($m.Success) { return [int]$m.Value } else { return $null }
     } catch { return $null }
 }
 
@@ -345,6 +359,11 @@ function Main {
     Write-Host ""
 
     # 3. Claude Desktop
+    $cleanUrl = Normalize-OdooUrl -Url $odooUrl
+    if ($cleanUrl -ne $odooUrl.Trim().TrimEnd('/')) {
+        Write-Host "URL Odoo nettoyee : $odooUrl -> $cleanUrl" -ForegroundColor Yellow
+    }
+    $script:odooUrl = $cleanUrl
     $script:odooMajor = Get-OdooMajorVersion -Url $odooUrl
     if ($odooMajor -and $odooMajor -lt 19) {
         Write-Host "Odoo $odooMajor detecte : ajout de ODOO_RPC_TRANSPORT=xmlrpc (l'API JSON-2 n'existe qu'a partir d'Odoo 19)." -ForegroundColor Yellow

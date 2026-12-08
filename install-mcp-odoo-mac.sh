@@ -60,9 +60,18 @@ update_config() {
     fi
 
     python3 - "$config_path" "$UVX_PATH" "$ODOO_URL" "$ODOO_DB" "$ODOO_USER" "$ODOO_API_KEY" "$label" "$MCP_NAME" <<'EOF'
-import json, sys, urllib.request
+import json, re, sys, urllib.request
+from urllib.parse import urlsplit
 
 config_path, uvx_path, url, db, user, api_key, label, mcp_name = sys.argv[1:9]
+
+if "://" not in url:
+    url = "https://" + url
+_parts = urlsplit(url.strip())
+_clean = f"{_parts.scheme}://{_parts.netloc}"
+if _clean != url.strip().rstrip("/"):
+    print(f"URL Odoo nettoyee : {url} -> {_clean}")
+url = _clean
 
 with open(config_path) as f:
     config = json.load(f)
@@ -91,7 +100,7 @@ try:
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=15) as r:
-        major = int(json.load(r)["result"]["server_version_info"][0])
+        major = int(re.search(r"\d+", json.load(r)["result"]["server_version"]).group())
 except Exception:
     pass
 
